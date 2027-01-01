@@ -1,7 +1,10 @@
 package colorprofile
 
 import (
+	"bytes"
+	"context"
 	"io"
+	"os/exec"
 	"runtime"
 	"strconv"
 	"strings"
@@ -225,8 +228,9 @@ func Terminfo(term string) (p Profile) {
 	return
 }
 
-// Tmux returns an environment-based fallback for tmux. The scrunch vendored build
-// never executes tmux; Detect also considers the environment and terminfo.
+// Tmux returns the color profile based on `tmux info` output. Tmux supports
+// overriding the terminal's color capabilities, so this function will return
+// the color profile based on the tmux configuration.
 func Tmux(env []string) Profile {
 	return tmux(newEnviron(env))
 }
@@ -238,7 +242,23 @@ func tmux(env environ) (p Profile) {
 		return NoTTY
 	}
 
-	return ANSI256
+	// Check if tmux has either Tc or RGB capabilities. Otherwise, return
+	// ANSI256.
+	p = ANSI256
+	cmd := exec.CommandContext(context.Background(), "tmux", "info")
+	out, err := cmd.Output()
+	if err != nil {
+		return
+	}
+
+	for line := range bytes.SplitSeq(out, []byte("\n")) {
+		if (bytes.Contains(line, []byte("Tc")) || bytes.Contains(line, []byte("RGB"))) &&
+			bytes.Contains(line, []byte("true")) {
+			return TrueColor
+		}
+	}
+
+	return
 }
 
 // environ is a map of environment variables.
